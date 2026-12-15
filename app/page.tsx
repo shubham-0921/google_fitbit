@@ -11,7 +11,7 @@ const ERRORS: Record<string, string> = {
 };
 
 export default async function Home({ searchParams }: PageProps<"/">) {
-  if (await getSession()) redirect("/running");
+  if (await getSession()) redirect("/workout");
   const { error } = await searchParams;
   const code = Array.isArray(error) ? error[0] : error;
 
@@ -25,7 +25,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
           TRACE
         </div>
         <p style={{ margin: 0 }}>
-          Your running and sleep, pulled straight from your Fitbit via Google Health.
+          Your workouts and sleep, pulled straight from your Fitbit via Google Health.
         </p>
         {code && <div className="notice err">{ERRORS[code] ?? `Sign-in failed (${code}).`}</div>}
         <a className="btn-google" href="/api/auth/login">

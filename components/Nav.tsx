@@ -19,7 +19,7 @@ export function Nav({ initials, email }: { initials: string; email?: string }) {
         </svg>
         TRACE
       </div>
-      {tab("/running", "Running")}
+      {tab("/workout", "Workout")}
       {tab("/sleep", "Sleep")}
       <div className="nav-right">
         <SyncButton />

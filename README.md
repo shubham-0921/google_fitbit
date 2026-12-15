@@ -1,6 +1,6 @@
 # Trace
 
-Running + Sleep dashboards from your Fitbit data, behind Google sign-in.
+Workout + Sleep dashboards from your Fitbit data, behind Google sign-in.
 Next.js 16 (App Router). Data comes from the **Google Health API** (`health.googleapis.com/v4`),
 the successor to the Fitbit Web API (shut down Oct 30, 2026).
 
@@ -21,6 +21,8 @@ the successor to the Fitbit Web API (shut down Oct 30, 2026).
 > These scopes are *restricted*; going public needs OAuth verification.
 
 ## Notes
+- The weekly training plan (schedule, exercises, start date) lives in `lib/plan.ts`.
+- Gym checkmarks and weights are saved in the browser (localStorage), so they stay on that device.
 - Sessions are an encrypted httpOnly cookie holding the refresh token; no database.
 - `/api/debug/exercise|sleep|daily-resting-heart-rate` (dev only) dumps raw API payloads.
 - Google Health has no sleep score, so the score shown is an estimate (see `estimateSleepScore` in `lib/health.ts`).

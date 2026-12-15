@@ -9,7 +9,7 @@ const mono = Space_Mono({ weight: ["400", "700"], subsets: ["latin"], variable: 
 
 export const metadata: Metadata = {
   title: "Trace — your Fitbit data",
-  description: "Running and sleep dashboards from your Fitbit / Google Health data.",
+  description: "Workout and sleep dashboards from your Fitbit / Google Health data.",
 };
 export const viewport: Viewport = { width: "device-width", initialScale: 1 };
 
