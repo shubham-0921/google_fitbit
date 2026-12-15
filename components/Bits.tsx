@@ -1,5 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { KIND_LABEL, type planView, type workoutView } from "@/lib/aggregate";
+import type { Kind } from "@/lib/plan";
 
 export function Toggle({ options }: { options: { label: string; href: string; on: boolean }[] }) {
   return (
@@ -61,26 +63,84 @@ export function Notice({ children, err }: { children: ReactNode; err?: boolean }
   return <div className={`notice${err ? " err" : ""}`}>{children}</div>;
 }
 
-export function GoalBanner({ goal }: { goal: ReturnType<typeof import("@/lib/aggregate").goalView> }) {
+type Plan = ReturnType<typeof planView>;
+
+export function KindDot({ kind }: { kind: string }) {
+  return <span className={`kind-dot k-${kind}`} aria-hidden />;
+}
+
+export function TodayBanner({ plan }: { plan: Plan }) {
+  const { today, next } = plan;
+  const tone = today.status === "done" ? "done" : today.status === "rest" ? "rest" : "due";
   return (
-    <div className={`card elev-sm goal goal-${goal.status}`}>
-      <div className="goal-main">
-        <div className="card-kicker goal-kicker">GOAL · RUN EVERY OTHER DAY</div>
-        <h4 className="goal-headline">{goal.headline}</h4>
-        <div className="goal-last">{goal.lastRun}</div>
-        <p className="goal-msg">{goal.message}</p>
+    <div className={`card elev-sm goal goal-${tone}`}>
+      <div>
+        <div className="card-kicker goal-kicker">Today’s plan</div>
+        <h4 className="goal-headline">{today.headline}</h4>
+        {today.result && <div className="goal-last mono">{today.result}</div>}
+        <p className="goal-msg">{today.tip}</p>
       </div>
-      <div className="goal-side">
-        <div className="goal-chips">
-          <div><div className="goal-chip-val mono">{goal.next}</div><div className="goal-chip-label">Next run</div></div>
-          <div><div className="goal-chip-val mono">{goal.streak}</div><div className="goal-chip-label">On-goal streak</div></div>
-          <div><div className="goal-chip-val mono">{goal.runsLast14}<small>/7</small></div><div className="goal-chip-label">Runs, last 14 days</div></div>
+      <div className="goal-chips">
+        <div><div className="goal-chip-val mono">{plan.done}<small>/{plan.planned}</small></div><div className="goal-chip-label">Done this week</div></div>
+        <div><div className="goal-chip-val mono">{plan.week}</div><div className="goal-chip-label">Plan week</div></div>
+        <div><div className="goal-chip-val mono">{next.what}</div><div className="goal-chip-label">Next: {next.when}</div></div>
+      </div>
+    </div>
+  );
+}
+
+const STATUS_LABEL = { done: "✓ Done", today: "Today", missed: "Missed", upcoming: "Planned", rest: "Rest" } as const;
+
+export function WeekStrip({ days }: { days: Plan["days"] }) {
+  return (
+    <ol className="week">
+      {days.map((d) => (
+        <li key={d.day} className={`week-day k-${d.kind} s-${d.status}${d.isToday ? " is-today" : ""}`} aria-current={d.isToday ? "date" : undefined}>
+          <div className="week-dow">{d.day}</div>
+          <div className="week-what">
+            <div className="week-title"><KindDot kind={d.kind} />{d.title}</div>
+            <div className="week-detail">{d.detail}</div>
+          </div>
+          <div className="week-foot">
+            <div className="week-status">{STATUS_LABEL[d.status]}</div>
+            {d.actual && <div className="week-actual mono">{d.actual}</div>}
+          </div>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+export function StackedChart({ title, cols, max, kinds }: {
+  title: string;
+  cols: ReturnType<typeof workoutView>["chart"];
+  max: number;
+  kinds: Kind[];
+}) {
+  return (
+    <div className="card pad">
+      <div className="chart-head">
+        <h4>{title}</h4>
+        <div className="legend">
+          {kinds.map((k) => <span key={k}><KindDot kind={k} />{KIND_LABEL[k]}</span>)}
         </div>
-        <div className="goal-dots" aria-label="Runs over the last 14 days">
-          {goal.dots.map((d, i) => (
-            <span key={i} className={`goal-dot${d.on ? " on" : ""}${d.today ? " today" : ""}`} />
-          ))}
-        </div>
+      </div>
+      <div className="bars">
+        {cols.map((c) => {
+          const text = c.parts.map((p) => `${KIND_LABEL[p.kind]} ${Math.round(p.min)} min`);
+          return (
+            <div className="bar-col stack-col" key={c.label} tabIndex={c.parts.length ? 0 : undefined} role="img" aria-label={`${c.label}: ${text.join(", ") || "no workouts"}`}>
+              {c.parts.length > 0 && <div className="tip" aria-hidden>{text.map((t) => <div key={t}>{t}</div>)}</div>}
+              <div className="bar-val">{c.total > 0 ? Math.round(c.total) : ""}</div>
+              <div className="stack">
+                {c.parts.map((p) => (
+                  <div key={p.kind} className={`seg k-${p.kind}`} style={{ height: Math.max(Math.round((p.min / max) * 116), 3) }} />
+                ))}
+              </div>
+              <div className="bar-label">{c.label}</div>
+            </div>
+          );
+        })}
       </div>
     </div>
   );

@@ -2,6 +2,7 @@
 // Field names follow https://developers.google.com/health/data-types; parsing is
 // deliberately tolerant (values may arrive as strings, nested under the type key, etc.)
 import { refreshAccessToken } from "./google";
+import type { Kind } from "./plan";
 
 const BASE = "https://health.googleapis.com/v4/users/me/dataTypes";
 export const HISTORY_DAYS = 31;
@@ -73,50 +74,71 @@ export const dateLabel = (key: string) => {
   return `${DAYS[d.getUTCDay()]}, ${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`;
 };
 
-// ---------- running ----------
-export type Run = {
+// ---------- workouts ----------
+export type Workout = {
   id: string;
+  kind: Kind;
+  name: string;
   day: string;
   startMs: number;
   offsetSec: number;
+  /** 0 when the workout has no distance (gym, some indoor sessions). */
   distMi: number;
   durSec: number;
-  paceSecPerMi: number;
   hr?: number;
   cal?: number;
 };
 
 const MM_PER_MILE = 1_609_344;
 
-export function parseRuns(points: Json[]): Run[] {
-  const runs: Run[] = [];
+// Values of the API's Exercise.exerciseType enum; anything unlisted is "other".
+const KINDS: Record<Exclude<Kind, "other">, Set<string>> = {
+  run: new Set(["RUNNING", "INCLINE_RUN", "STROLLER_RUN", "TRACK_RUN", "TRAIL_RUN", "TREADMILL", "ULTRA_RUNNING", "SKYRUNNING"]),
+  ride: new Set(["BIKING", "OUTDOOR_BIKE", "MOUNTAIN_BIKE", "GRAVEL_BIKING", "ELECTRIC_BIKE", "STATIONARY_BIKE", "ASSAULT_BIKE", "SPINNING", "SOULCYCLE", "TRACK_CYCLING", "CYCLOCROSS", "BIKEPACKING"]),
+  gym: new Set(["STRENGTH_TRAINING", "FUNCTIONAL_STRENGTH_TRAINING", "WEIGHTS", "FREE_WEIGHTS", "WEIGHT_MACHINES", "WEIGHTLIFTING", "OLYMPIC_WEIGHTLIFTING", "POWERLIFTING", "BODY_WEIGHT", "CALISTHENICS", "CORE_TRAINING", "CIRCUIT_TRAINING", "CROSS_TRAINING", "RESISTANCE_BANDS", "WORKOUT"]),
+};
+
+export function kindOf(exerciseType: string): Kind {
+  if (KINDS.run.has(exerciseType)) return "run";
+  if (KINDS.ride.has(exerciseType)) return "ride";
+  if (KINDS.gym.has(exerciseType)) return "gym";
+  return "other";
+}
+
+const titleCase = (type: string) => {
+  const t = type.replace(/_/g, " ").toLowerCase();
+  return t ? t[0].toUpperCase() + t.slice(1) : "Workout";
+};
+
+export function parseWorkouts(points: Json[]): Workout[] {
+  const out: Workout[] = [];
   for (const dp of points) {
     const ex = body(dp, "exercise");
-    if (!/RUN/i.test(String(ex.exerciseType ?? ""))) continue;
     const iv = ex.interval;
     if (!iv?.startTime) continue;
+    const type = String(ex.exerciseType ?? "");
     const start = toLocal(iv.startTime, iv.startUtcOffset);
     const m = ex.metricsSummary ?? {};
-    const distMi = (num(m.distanceMillimeters) ?? 0) / MM_PER_MILE;
     const durSec = ex.activeDuration
       ? secs(ex.activeDuration)
       : iv.endTime
         ? Math.round((Date.parse(iv.endTime) - start.ms) / 1000)
         : 0;
-    if (distMi <= 0 || durSec <= 0) continue;
-    runs.push({
+    if (durSec <= 0) continue;
+    out.push({
       id: String(dp.name ?? iv.startTime),
+      kind: kindOf(type),
+      name: String(ex.displayName || titleCase(type)),
       day: dayKey(start),
       startMs: start.ms,
       offsetSec: start.offsetSec,
-      distMi,
+      distMi: (num(m.distanceMillimeters) ?? 0) / MM_PER_MILE,
       durSec,
-      paceSecPerMi: durSec / distMi,
       hr: num(m.averageHeartRateBeatsPerMinute),
       cal: num(m.caloriesKcal),
     });
   }
-  return runs.sort((a, b) => b.startMs - a.startMs);
+  return out.sort((a, b) => b.startMs - a.startMs);
 }
 
 // ---------- sleep ----------
@@ -209,7 +231,7 @@ export function parseRestingHr(points: Json[]): Map<string, number> {
 // ---------- loaders ----------
 const sinceIso = () => new Date(Date.now() - HISTORY_DAYS * 86400_000).toISOString();
 
-export async function loadRuns(refreshToken: string): Promise<Run[]> {
+export async function loadWorkouts(refreshToken: string): Promise<Workout[]> {
   const token = await refreshAccessToken(refreshToken);
   const pts = await listDataPoints(
     token,
@@ -217,7 +239,7 @@ export async function loadRuns(refreshToken: string): Promise<Run[]> {
     // exercise only supports civil-time filtering (plain YYYY-MM-DD)
     `exercise.interval.civil_start_time >= "${sinceIso().slice(0, 10)}"`,
   );
-  return parseRuns(pts);
+  return parseWorkouts(pts);
 }
 
 export async function loadNights(refreshToken: string): Promise<Night[]> {

@@ -24,7 +24,7 @@ export async function GET(req: Request) {
     const missing = SCOPES.filter((s) => s.includes("googlehealth") && !granted.has(s));
     if (missing.length) return fail("missing_scopes");
 
-    const res = NextResponse.redirect(`${origin}/running`);
+    const res = NextResponse.redirect(`${origin}/workout`);
     res.cookies.set(
       SESSION_COOKIE,
       await sealSession({ refreshToken: t.refreshToken, email: t.email, name: t.name }),

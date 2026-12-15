@@ -1,5 +1,6 @@
-import type { Night, Run } from "./health";
+import type { Night, Workout } from "./health";
 import { dateLabel } from "./health";
+import { PLAN_START, SESSIONS, WEEK, effortFor, setsFor, type GymDay, type Kind } from "./plan";
 
 export type Range = "week" | "month";
 export type Units = "mi" | "km";
@@ -14,10 +15,18 @@ export const fmtClock = (sec: number) => {
   const s = sec % 60;
   return `${m}:${String(s).padStart(2, "0")}`;
 };
+/** m:ss, or h:mm:ss from an hour up. */
+export const fmtDur = (sec: number) => {
+  sec = Math.round(sec);
+  if (sec < 3600) return fmtClock(sec);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${Math.floor(sec / 3600)}:${pad(Math.floor((sec % 3600) / 60))}:${pad(sec % 60)}`;
+};
 export const fmtHM = (min: number) => `${Math.floor(min / 60)}h ${Math.round(min % 60)}m`;
 export const dist = (mi: number, u: Units) => (u === "km" ? mi * KM_PER_MI : mi);
 export const pace = (secPerMi: number, u: Units) => (u === "km" ? secPerMi / KM_PER_MI : secPerMi);
 
+const daysToKey = (d: number) => new Date(d * DAY).toISOString().slice(0, 10);
 const keyToDays = (key: string) => Math.floor(Date.parse(`${key}T00:00:00Z`) / DAY);
 const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
 
@@ -57,48 +66,78 @@ function inRange<T extends { day: string }>(items: T[], today: number, range: Ra
   return items.filter((x) => keyToDays(x.day) >= from && keyToDays(x.day) <= today);
 }
 
-export function runView(runs: Run[], range: Range, u: Units) {
-  const today = localToday(runs[0]?.offsetSec);
-  const inR = inRange(runs, today, range);
-  const totalMi = inR.reduce((a, r) => a + r.distMi, 0);
-  const totalSec = inR.reduce((a, r) => a + r.durSec, 0);
-  const hrs = inR.flatMap((r) => (r.hr ? [r.hr] : []));
-  const cal = inR.reduce((a, r) => a + (r.cal ?? 0), 0);
-  const last = runs[0];
-  const chart = bars(inR, today, range, (xs) => xs.reduce((a, r) => a + r.distMi, 0));
-  const max = Math.max(...chart.map((c) => c.val), 0.0001);
-  const daysAgo = last ? today - keyToDays(last.day) : 0;
+const sum = <T,>(xs: T[], f: (x: T) => number) => xs.reduce((a, x) => a + f(x), 0);
+const dowOf = (day: number) => (day + 3) % 7; // Mon=0
+const agoLabel = (n: number) => (n === 0 ? "today" : n === 1 ? "yesterday" : `${n} days ago`);
+
+export const KIND_LABEL: Record<Kind, string> = { gym: "Gym", run: "Run", ride: "Ride", other: "Other" };
+const KINDS: Kind[] = ["gym", "run", "ride", "other"];
+
+/** Pace for runs, speed for rides, nothing for the rest. */
+function effort(w: Workout, u: Units) {
+  if (w.distMi <= 0) return "—";
+  if (w.kind === "run") return `${fmtClock(pace(w.durSec / w.distMi, u))} /${u}`;
+  if (w.kind === "ride") return `${(dist(w.distMi, u) / (w.durSec / 3600)).toFixed(1)} ${u === "km" ? "km/h" : "mph"}`;
+  return "—";
+}
+const distText = (w: Workout, u: Units) => (w.distMi > 0 ? `${dist(w.distMi, u).toFixed(1)} ${u}` : "—");
+const summary = (w: Workout, u: Units) =>
+  w.distMi > 0 && w.kind !== "gym" ? `${distText(w, u)} · ${fmtDur(w.durSec)}` : fmtDur(w.durSec);
+
+export function workoutView(workouts: Workout[], range: Range, u: Units) {
+  const today = localToday(workouts[0]?.offsetSec);
+  const inR = inRange(workouts, today, range);
+  const cal = sum(inR, (w) => w.cal ?? 0);
+  const distOf = (kind: Kind) => dist(sum(inR.filter((w) => w.kind === kind), (w) => w.distMi), u).toFixed(1);
+
+  // One bar series per kind, then zipped into stacked columns.
+  const series = KINDS.map((kind) => ({
+    kind,
+    bars: bars(inR.filter((w) => w.kind === kind), today, range, (xs) => sum(xs, (w) => w.durSec) / 60),
+  }));
+  const chart = series[0].bars.map((b, i) => {
+    const parts = series.map((s) => ({ kind: s.kind, min: s.bars[i].val })).filter((p) => p.min > 0);
+    return { label: b.label, parts, total: sum(parts, (p) => p.min) };
+  });
+
   return {
-    last: last && {
-      when: daysAgo === 0 ? "Today" : daysAgo === 1 ? "Yesterday" : dateLabel(last.day),
-      ago: daysAgo === 0 ? "today" : `${daysAgo} day${daysAgo === 1 ? "" : "s"} ago`,
-      dist: dist(last.distMi, u).toFixed(1),
-      dur: fmtClock(last.durSec),
-      pace: fmtClock(pace(last.paceSecPerMi, u)),
-      hr: last.hr ? String(Math.round(last.hr)) : "—",
-    },
+    latest: (["gym", "run", "ride"] as const).map((kind) => {
+      const w = workouts.find((x) => x.kind === kind);
+      return {
+        kind,
+        last: w && {
+          ago: agoLabel(today - keyToDays(w.day)),
+          headline: kind !== "gym" && w.distMi > 0 ? distText(w, u) : fmtDur(w.durSec),
+          facts: [
+            ...(kind !== "gym" && w.distMi > 0 ? [fmtDur(w.durSec), effort(w, u)] : []),
+            ...(w.hr ? [`${Math.round(w.hr)} bpm`] : []),
+            ...(w.cal ? [`${Math.round(w.cal)} cal`] : []),
+          ],
+        },
+      };
+    }),
     stats: [
-      { label: "Total distance", value: dist(totalMi, u).toFixed(1), unit: u },
-      { label: "Avg pace", value: totalMi ? fmtClock(pace(totalSec / totalMi, u)) : "—", unit: `/${u}` },
-      { label: "Avg heart rate", value: hrs.length ? String(Math.round(avg(hrs))) : "—", unit: "bpm" },
-      { label: "Calories burned", value: cal ? Math.round(cal).toLocaleString("en-US") : "—", unit: "cal" },
+      { label: "Workouts", value: String(inR.length), unit: "" },
+      { label: "Active time", value: inR.length ? fmtHM(Math.round(sum(inR, (w) => w.durSec) / 60)) : "—", unit: "" },
+      { label: "Run distance", value: distOf("run"), unit: u },
+      { label: "Ride distance", value: distOf("ride"), unit: u },
+      { label: "Calories burned", value: cal ? Math.round(cal).toLocaleString("en-US") : "—", unit: cal ? "cal" : "" },
     ],
-    chart: chart.map((c) => ({
-      label: c.label,
-      valLabel: c.val > 0 ? dist(c.val, u).toFixed(1) : "",
-      heightPx: Math.max(Math.round((c.val / max) * 140), c.val > 0 ? 6 : 3),
-      active: c.val > 0,
-    })),
-    chartTitle: range === "week" ? "Distance this week" : "Distance by week",
-    tableTitle: range === "week" ? "This week’s runs" : `Last 30 days (${Math.min(inR.length, 8)} most recent of ${inR.length})`,
-    entries: (range === "week" ? inR : inR.slice(0, 8)).map((r) => ({
-      id: r.id,
-      date: dateLabel(r.day),
-      dist: dist(r.distMi, u).toFixed(1),
-      dur: fmtClock(r.durSec),
-      pace: fmtClock(pace(r.paceSecPerMi, u)),
-      hr: r.hr ? Math.round(r.hr) : null,
-      cal: r.cal ? Math.round(r.cal) : null,
+    chart,
+    chartMax: Math.max(...chart.map((c) => c.total), 1),
+    chartKinds: KINDS.filter((k) => k !== "other" || chart.some((c) => c.parts.some((p) => p.kind === "other"))),
+    chartTitle: range === "week" ? "Active minutes this week" : "Active minutes by week",
+    tableTitle: range === "week" ? "This week’s workouts" : `Last 30 days (${Math.min(inR.length, 12)} most recent of ${inR.length})`,
+    entries: (range === "week" ? inR : inR.slice(0, 12)).map((w) => ({
+      id: w.id,
+      kind: w.kind,
+      name: w.name,
+      date: dateLabel(w.day),
+      dist: distText(w, u),
+      dur: fmtDur(w.durSec),
+      effort: effort(w, u),
+      hr: w.hr ? `${Math.round(w.hr)} bpm` : "—",
+      cal: w.cal ? `${Math.round(w.cal)} cal` : "—",
     })),
   };
 }
@@ -163,78 +202,68 @@ export function sleepView(nights: Night[], range: Range) {
   };
 }
 
-// ---------- "run every other day" goal ----------
-export type GoalStatus = "done" | "rest" | "due" | "overdue";
-/** Goal: a run at least every 2nd day, i.e. at most one rest day between runs. */
-const GOAL_GAP_DAYS = 2;
+// ---------- plan vs. actual ----------
+export type DayStatus = "done" | "today" | "missed" | "upcoming" | "rest";
 
-const MOTIVATION: Record<GoalStatus, string[]> = {
-  done: [
-    "Run banked. Rest up — consistency beats intensity.",
-    "That’s one in the books. Recover well, your legs earned it.",
-    "Every other day is the whole plan, and today is checked off.",
-  ],
-  rest: [
-    "Rest is part of the plan. Hydrate, stretch, and lay out your shoes tonight.",
-    "Legs recover today, get stronger tomorrow. Early night = easy morning run.",
-    "Tomorrow’s run starts with tonight’s early bedtime.",
-  ],
-  due: [
-    "Today’s the day. The hardest part is the front door — go.",
-    "You don’t have to be fast, just show up. Every other day is the deal.",
-    "Future you is already glad you went. Shoes on.",
-  ],
-  overdue: [
-    "Missed days happen — the habit doesn’t have to end. A short easy run counts. Go now.",
-    "Don’t aim for perfect, aim for today. Even 15 minutes beats zero.",
-    "What matters is the next run, and the next run is today.",
-  ],
-};
+/** This week's plan matched against recorded workouts. A day is done when its planned kind was recorded that day. */
+export function planView(workouts: Workout[], u: Units) {
+  const today = localToday(workouts[0]?.offsetSec);
+  const dow = dowOf(today);
+  const monday = today - dow;
+  const weekOf = (mon: number) => Math.max(1, Math.floor((mon - keyToDays(PLAN_START)) / 7) + 1);
+  const on = (day: number) => workouts.filter((w) => keyToDays(w.day) === day);
 
-const HEADLINE: Record<GoalStatus, string> = {
-  done: "Nice work!",
-  rest: "Rest day",
-  due: "Run day!",
-  overdue: "Time to lace up",
-};
-
-export function goalView(runs: Run[]) {
-  const today = localToday(runs[0]?.offsetSec);
-  const days = [...new Set(runs.map((r) => keyToDays(r.day)))].sort((a, b) => b - a);
-  const daysAgo = days.length ? today - days[0] : null;
-
-  const status: GoalStatus =
-    daysAgo === null || daysAgo > GOAL_GAP_DAYS
-      ? "overdue"
-      : daysAgo === GOAL_GAP_DAYS
-        ? "due"
-        : daysAgo === 0
-          ? "done"
-          : "rest";
-
-  // Consecutive runs, each within the goal gap of the previous one; broken if currently overdue.
-  let streak = 0;
-  if (days.length && status !== "overdue") {
-    streak = 1;
-    for (let i = 1; i < days.length && days[i - 1] - days[i] <= GOAL_GAP_DAYS; i++) streak++;
-  }
-
-  const nextIn = daysAgo === null ? 0 : GOAL_GAP_DAYS - daysAgo;
-  const dots = Array.from({ length: 14 }, (_, i) => {
-    const d = today - 13 + i;
-    return { on: days.includes(d), today: d === today };
+  const days = WEEK.map((p, i) => {
+    const actual = on(monday + i);
+    const match = actual.find((w) => w.kind === p.kind);
+    const status: DayStatus =
+      p.kind === "rest" ? "rest" : match ? "done" : i === dow ? "today" : i < dow ? "missed" : "upcoming";
+    const extra = match ?? actual.find((w) => w.kind !== "other");
+    return {
+      ...p,
+      status,
+      isToday: i === dow,
+      actual: extra ? `${match ? "" : `${KIND_LABEL[extra.kind]} `}${summary(extra, u)}` : null,
+    };
   });
-  const messages = MOTIVATION[status];
+
+  const t = days[dow];
+  const nextIdx = Array.from({ length: 7 }, (_, i) => i + 1).find((i) => WEEK[(dow + i) % 7].kind !== "rest")!;
+  const next = WEEK[(dow + nextIdx) % 7];
+
+  // From Friday on, both gym sessions are behind us, so show next week's.
+  const gymMonday = dow >= 4 ? monday + 7 : monday;
+  const gymWeek = weekOf(gymMonday);
+  const sessions = (["mon", "wed"] as GymDay[]).map((id) => {
+    const day = gymMonday + (id === "mon" ? 0 : 2);
+    return {
+      id,
+      date: daysToKey(day),
+      label: dateLabel(daysToKey(day)),
+      title: SESSIONS[id].title,
+      intro: SESSIONS[id].intro,
+      exercises: SESSIONS[id].exercises.map((ex) => ({ ...ex, setsNow: setsFor(ex, gymWeek) })),
+    };
+  });
 
   return {
-    status,
-    headline: HEADLINE[status],
-    lastRun:
-      daysAgo === null ? "No run in the last 30 days" : daysAgo === 0 ? "Your last run was today" : `Your last run was ${daysAgo} day${daysAgo === 1 ? "" : "s"} ago`,
-    message: messages[today % messages.length],
-    next: nextIn <= 0 ? "Today" : nextIn === 1 ? "Tomorrow" : `In ${nextIn} days`,
-    streak,
-    runsLast14: dots.filter((d) => d.on).length,
-    dots,
+    week: weekOf(monday),
+    days,
+    done: days.filter((d) => d.status === "done").length,
+    planned: days.filter((d) => d.kind !== "rest").length,
+    today: {
+      title: t.kind === "rest" ? "Rest day" : `${t.title} day`,
+      status: t.status,
+      headline: t.status === "done" ? `${t.title} done` : `${t.title}: ${t.detail.toLowerCase()}`,
+      result: t.status === "done" ? t.actual : null,
+      tip: t.tip,
+    },
+    next: { when: nextIdx === 1 ? "Tomorrow" : next.day, what: next.title },
+    gym: {
+      week: gymWeek,
+      effort: effortFor(gymWeek),
+      sessions,
+      initial: (dow === 0 || dow >= 4 ? "mon" : "wed") as GymDay,
+    },
   };
 }
