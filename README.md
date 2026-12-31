@@ -21,7 +21,8 @@ the successor to the Fitbit Web API (shut down Oct 30, 2026).
 > These scopes are *restricted*; going public needs OAuth verification.
 
 ## Notes
-- The weekly training plan (schedule, exercises, start date) lives in `lib/plan.ts`.
+- The weekly training plan (schedule, start date) lives in `lib/plan.ts`.
+- The gym plan is archived: it lives in `lib/gym-plan.ts` and is viewable at `/workout/archive`.
 - Gym checkmarks and weights are saved in the browser (localStorage), so they stay on that device.
 - Sessions are an encrypted httpOnly cookie holding the refresh token; no database.
 - `/api/debug/exercise|sleep|daily-resting-heart-rate` (dev only) dumps raw API payloads.

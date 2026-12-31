@@ -1,7 +1,7 @@
 "use client";
 import { useMemo, useState, useSyncExternalStore } from "react";
-import type { planView } from "@/lib/aggregate";
-import { PROGRESSION, WARMUP } from "@/lib/plan";
+import type { gymView } from "@/lib/aggregate";
+import { PROGRESSION, WARMUP } from "@/lib/gym-plan";
 
 // Google Health has no per-exercise data, so ticks and weights live in this browser:
 // { "<session date>": { "<exercise id>": { done, kg } } }
@@ -32,7 +32,7 @@ const subscribe = (cb: () => void) => {
   };
 };
 
-export function GymSession({ gym }: { gym: ReturnType<typeof planView>["gym"] }) {
+export function GymSession({ gym }: { gym: ReturnType<typeof gymView> }) {
   const [tab, setTab] = useState(gym.initial);
   const raw = useSyncExternalStore(subscribe, read, () => "{}");
   const log = useMemo(() => parse(raw), [raw]);

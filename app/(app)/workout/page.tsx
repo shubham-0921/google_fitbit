@@ -1,5 +1,5 @@
+import Link from "next/link";
 import { KindDot, Notice, StackedChart, StatCards, TodayBanner, Toggle, WeekStrip } from "@/components/Bits";
-import { GymSession } from "@/components/GymSession";
 import { KIND_LABEL, planView, workoutView, type Range, type Units } from "@/lib/aggregate";
 import { loadWorkouts } from "@/lib/health";
 import { loadForUser } from "@/lib/load";
@@ -32,15 +32,13 @@ export default async function Workout({ searchParams }: PageProps<"/workout">) {
       </div>
       <hr className="hr" />
 
-      {/* Without data every past day would read as missed, so only the gym session is shown on errors. */}
+      {/* Without data every past day would read as missed, so the plan is hidden on errors. */}
       {failed ? <Notice err>{res.error}</Notice> : (
         <>
           <TodayBanner plan={plan} />
           <WeekStrip days={plan.days} />
         </>
       )}
-
-      <GymSession gym={plan.gym} />
 
       {!failed && !workouts.length && <Notice>No workouts found in the last 30 days of your Google Health data.</Notice>}
       {workouts.length > 0 && (
@@ -86,6 +84,8 @@ export default async function Workout({ searchParams }: PageProps<"/workout">) {
           </div>
         </>
       )}
+
+      <Link className="archive-link" href="/workout/archive">Archived: gym plan</Link>
     </section>
   );
 }
