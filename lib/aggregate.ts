@@ -1,6 +1,7 @@
 import type { Night, Workout } from "./health";
 import { dateLabel } from "./health";
-import { PLAN_START, SESSIONS, WEEK, effortFor, setsFor, type GymDay, type Kind } from "./plan";
+import { GYM_START, SESSIONS, effortFor, setsFor, type GymDay } from "./gym-plan";
+import { PLAN_START, WEEK, type Kind } from "./plan";
 
 export type Range = "week" | "month";
 export type Units = "mi" | "km";
@@ -72,6 +73,8 @@ const agoLabel = (n: number) => (n === 0 ? "today" : n === 1 ? "yesterday" : `${
 
 export const KIND_LABEL: Record<Kind, string> = { gym: "Gym", run: "Run", ride: "Ride", other: "Other" };
 const KINDS: Kind[] = ["gym", "run", "ride", "other"];
+/** Kinds in the current plan. Others still show up in totals, the chart and the table when recorded. */
+const PLANNED = KINDS.filter((k) => WEEK.some((d) => d.kind === k));
 
 /** Pace for runs, speed for rides, nothing for the rest. */
 function effort(w: Workout, u: Units) {
@@ -101,7 +104,7 @@ export function workoutView(workouts: Workout[], range: Range, u: Units) {
   });
 
   return {
-    latest: (["gym", "run", "ride"] as const).map((kind) => {
+    latest: PLANNED.map((kind) => {
       const w = workouts.find((x) => x.kind === kind);
       return {
         kind,
@@ -125,7 +128,7 @@ export function workoutView(workouts: Workout[], range: Range, u: Units) {
     ],
     chart,
     chartMax: Math.max(...chart.map((c) => c.total), 1),
-    chartKinds: KINDS.filter((k) => k !== "other" || chart.some((c) => c.parts.some((p) => p.kind === "other"))),
+    chartKinds: KINDS.filter((k) => PLANNED.includes(k) || chart.some((c) => c.parts.some((p) => p.kind === k))),
     chartTitle: range === "week" ? "Active minutes this week" : "Active minutes by week",
     tableTitle: range === "week" ? "This week’s workouts" : `Last 30 days (${Math.min(inR.length, 12)} most recent of ${inR.length})`,
     entries: (range === "week" ? inR : inR.slice(0, 12)).map((w) => ({
@@ -205,12 +208,13 @@ export function sleepView(nights: Night[], range: Range) {
 // ---------- plan vs. actual ----------
 export type DayStatus = "done" | "today" | "missed" | "upcoming" | "rest";
 
+const weekSince = (start: string, monday: number) => Math.max(1, Math.floor((monday - keyToDays(start)) / 7) + 1);
+
 /** This week's plan matched against recorded workouts. A day is done when its planned kind was recorded that day. */
 export function planView(workouts: Workout[], u: Units) {
   const today = localToday(workouts[0]?.offsetSec);
   const dow = dowOf(today);
   const monday = today - dow;
-  const weekOf = (mon: number) => Math.max(1, Math.floor((mon - keyToDays(PLAN_START)) / 7) + 1);
   const on = (day: number) => workouts.filter((w) => keyToDays(w.day) === day);
 
   const days = WEEK.map((p, i) => {
@@ -231,9 +235,30 @@ export function planView(workouts: Workout[], u: Units) {
   const nextIdx = Array.from({ length: 7 }, (_, i) => i + 1).find((i) => WEEK[(dow + i) % 7].kind !== "rest")!;
   const next = WEEK[(dow + nextIdx) % 7];
 
+  return {
+    week: weekSince(PLAN_START, monday),
+    days,
+    done: days.filter((d) => d.status === "done").length,
+    planned: days.filter((d) => d.kind !== "rest").length,
+    today: {
+      title: t.kind === "rest" ? "Rest day" : `${t.title} day`,
+      status: t.status,
+      headline: t.status === "done" ? `${t.title} done` : `${t.title}: ${t.detail.toLowerCase()}`,
+      result: t.status === "done" ? t.actual : null,
+      tip: t.tip,
+    },
+    next: { when: nextIdx === 1 ? "Tomorrow" : next.day, what: next.title },
+  };
+}
+
+/** The archived gym sessions, dated to the current week so checkmarks and weights still log. */
+export function gymView(offsetSec?: number) {
+  const today = localToday(offsetSec);
+  const dow = dowOf(today);
+  const monday = today - dow;
   // From Friday on, both gym sessions are behind us, so show next week's.
   const gymMonday = dow >= 4 ? monday + 7 : monday;
-  const gymWeek = weekOf(gymMonday);
+  const gymWeek = GYM_START ? weekSince(GYM_START, gymMonday) : 1;
   const sessions = (["mon", "wed"] as GymDay[]).map((id) => {
     const day = gymMonday + (id === "mon" ? 0 : 2);
     return {
@@ -247,23 +272,9 @@ export function planView(workouts: Workout[], u: Units) {
   });
 
   return {
-    week: weekOf(monday),
-    days,
-    done: days.filter((d) => d.status === "done").length,
-    planned: days.filter((d) => d.kind !== "rest").length,
-    today: {
-      title: t.kind === "rest" ? "Rest day" : `${t.title} day`,
-      status: t.status,
-      headline: t.status === "done" ? `${t.title} done` : `${t.title}: ${t.detail.toLowerCase()}`,
-      result: t.status === "done" ? t.actual : null,
-      tip: t.tip,
-    },
-    next: { when: nextIdx === 1 ? "Tomorrow" : next.day, what: next.title },
-    gym: {
-      week: gymWeek,
-      effort: effortFor(gymWeek),
-      sessions,
-      initial: (dow === 0 || dow >= 4 ? "mon" : "wed") as GymDay,
-    },
+    week: gymWeek,
+    effort: effortFor(gymWeek),
+    sessions,
+    initial: (dow === 0 || dow >= 4 ? "mon" : "wed") as GymDay,
   };
 }

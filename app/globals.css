@@ -118,7 +118,8 @@ main { max-width: 1160px; margin: 0 auto; padding: var(--space-8) var(--space-6)
 .s-missed .week-status, .s-upcoming .week-status, .s-rest .week-status { color: var(--color-muted); }
 .week-actual { font-size: 11px; margin-top: 2px; }
 
-.latest { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-4); }
+.archive-link { width: fit-content; font-size: 14px; font-weight: 700; }
+.latest { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--space-4); }
 .latest-kind { display: flex; align-items: center; font-size: 13px; font-weight: 700; }
 .latest-kind .text-muted { margin-left: auto; font-weight: 600; }
 .latest .big { font-size: 28px; margin: 12px 0 8px; }
@@ -170,6 +171,7 @@ button.pill { font-size: 13px; }
   .week { grid-template-columns: 1fr; gap: 8px; }
   .week-day { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: 12px; }
   .week-foot { margin: 0; text-align: right; }
-  .latest, .gym-foot { grid-template-columns: 1fr; }
+  .latest { grid-auto-flow: row; }
+  .gym-foot { grid-template-columns: 1fr; }
   .ex-kg { grid-column: 2; }
 }
